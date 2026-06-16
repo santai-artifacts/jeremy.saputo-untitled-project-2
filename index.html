@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wordle</title>
+<link href="https://fonts.googleapis.com/css2?family=Clear+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --green: #538d4e;
+    --yellow: #b59f3b;
+    --gray: #3a3a3c;
+    --empty: #121213;
+    --border: #3a3a3c;
+    --border-filled: #565758;
+    --text: #ffffff;
+    --bg: #121213;
+    --header-bg: #121213;
+    --header-border: #3a3a3c;
+    --key-bg: #818384;
+    --key-text: #ffffff;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Clear Sans', 'Helvetica Neue', Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  header {
+    width: 100%;
+    max-width: 500px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-bottom: 1px solid var(--header-border);
+    padding: 12px 0;
+    position: relative;
+  }
+
+  header h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  #toast-container {
+    position: fixed;
+    top: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .toast {
+    background: var(--text);
+    color: var(--bg);
+    padding: 12px 20px;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 0.9rem;
+    animation: toastIn 0.2s ease, toastOut 0.4s ease 1.4s forwards;
+  }
+
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateY(-10px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes toastOut {
+    from { opacity: 1; }
+    to   { opacity: 0; }
+  }
+
+  #board-container {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px 0 10px;
+  }
+
+  #board {
+    display: grid;
+    grid-template-rows: repeat(6, 1fr);
+    gap: 5px;
+    width: min(350px, 90vw);
+    height: min(420px, 54vw);
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 5px;
+  }
+
+  .tile {
+    border: 2px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(1.4rem, 5vw, 2rem);
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--text);
+    background: var(--empty);
+    user-select: none;
+    transition: border-color 0.05s;
+    position: relative;
+  }
+
+  .tile[data-letter] {
+    border-color: var(--border-filled);
+    animation: pop 0.1s ease;
+  }
+
+  @keyframes pop {
+    0%   { transform: scale(1); }
+    50%  { transform: scale(1.12); }
+    100% { transform: scale(1); }
+  }
+
+  .tile.flip {
+    animation: flipTile var(--flip-duration, 0.5s) ease forwards;
+    animation-delay: var(--flip-delay, 0s);
+  }
+
+  @keyframes flipTile {
+    0%   { transform: rotateX(0deg); }
+    49%  { transform: rotateX(90deg); background: var(--empty); border-color: var(--border-filled); }
+    50%  { transform: rotateX(90deg); }
+    100% { transform: rotateX(0deg); }
+  }
+
+  .tile[data-state="correct"]  { background: var(--green);  border-color: var(--green);  }
+  .tile[data-state="present"]  { background: var(--yellow); border-color: var(--yellow); }
+  .tile[data-state="absent"]   { background: var(--gray);   border-color: var(--gray);   }
+
+  .row.shake {
+    animation: shake 0.5s ease;
+  }
+
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    10%, 50%, 90% { transform: translateX(-4px); }
+    30%, 70% { transform: translateX(4px); }
+  }
+
+  .row.bounce .tile {
+    animation: bounce 0.1s ease forwards;
+  }
+  .row.bounce .tile:nth-child(1) { animation-delay: 0.1s; }
+  .row.bounce .tile:nth-child(2) { animation-delay: 0.2s; }
+  .row.bounce .tile:nth-child(3) { animation-delay: 0.3s; }
+  .row.bounce .tile:nth-child(4) { animation-delay: 0.4s; }
+  .row.bounce .tile:nth-child(5) { animation-delay: 0.5s; }
+
+  @keyframes bounce {
+    0%   { transform: translateY(0); }
+    40%  { transform: translateY(-20px); }
+    70%  { transform: translateY(-10px); }
+    100% { transform: translateY(0); }
+  }
+
+  #keyboard {
+    width: min(500px, 98vw);
+    padding: 0 8px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .keyboard-row {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .key {
+    height: 58px;
+    min-width: 43px;
+    border-radius: 4px;
+    border: none;
+    background: var(--key-bg);
+    color: var(--key-text);
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 6px;
+    flex: 1;
+    max-width: 43px;
+    transition: background 0.2s, color 0.2s;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  .key.wide { max-width: 65px; font-size: 0.75rem; }
+
+  .key:active { filter: brightness(0.85); }
+
+  .key[data-state="correct"] { background: var(--green);  }
+  .key[data-state="present"] { background: var(--yellow); }
+  .key[data-state="absent"]  { background: var(--gray);   }
+
+  #play-again {
+    display: none;
+    margin: 16px auto 0;
+    padding: 14px 28px;
+    background: var(--green);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    transition: filter 0.15s;
+  }
+  #play-again:hover { filter: brightness(1.15); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Wordle</h1>
+</header>
+
+<div id="toast-container"></div>
+
+<div id="board-container">
+  <div id="board"></div>
+</div>
+
+<div id="keyboard"></div>
+<button id="play-again" onclick="initGame()">New Game</button>
+
+<script>
+const WORDS = [
+  "about","abuse","actor","acute","admit","adobe","adopt","adult","after","again",
+  "agent","agree","ahead","alarm","album","alert","alike","align","allay","alley",
+  "allow","alone","along","alpha","alter","amber","amend","angel","anger","angle",
+  "angry","anime","annex","antic","anvil","apple","apply","arena","argue","arise",
+  "armor","aroma","arose","array","arrow","aside","asked","asset","atlas","atone",
+  "attic","audio","audit","avoid","awake","award","aware","awful","azure","bacon",
+  "badge","baker","basic","basis","baste","batch","bathe","beach","beard","beast",
+  "began","begin","being","below","bench","berth","bevel","bible","birth","black",
+  "blade","blame","bland","blank","blast","blaze","bleed","blend","bless","blind",
+  "block","blood","bloom","blown","blues","blunt","blurt","board","bonus","boost",
+  "booth","bound","boxer","brain","brand","brave","bread","break","breed","brick",
+  "bride","brief","bring","brisk","broad","broke","brook","brown","brush","build",
+  "built","bunch","burst","buyer","cabin","camel","candy","carry","cause","cease",
+  "chair","chaos","charm","chart","chase","cheap","check","cheek","chess","chest",
+  "chief","child","china","choir","civic","civil","claim","clamp","clang","clash",
+  "class","clean","clear","climb","cling","clock","clone","close","cloud","coast",
+  "cobra","comet","comic","comma","coral","could","count","court","cover","craft",
+  "crane","crash","cream","creek","crime","crisp","cross","crown","cruel","crush",
+  "curve","cycle","daily","dance","datum","dealt","death","debut","decay","decoy",
+  "defer","delta","dense","depot","depth","derby","digit","diode","disco","ditch",
+  "diver","dizzy","dodge","doing","donor","doubt","dough","draft","drain","drama",
+  "drank","drawl","drawn","dream","dress","dried","drift","drink","drive","drone",
+  "drove","drown","druid","drunk","dryer","dying","eager","eagle","early","earth",
+  "easel","eight","elite","email","empty","ended","enemy","enjoy","enter","entry",
+  "equal","essay","ethos","event","every","exact","exert","exist","extra","fable",
+  "faced","faith","false","fancy","fatal","fault","feast","fence","fever","field",
+  "fifth","fifty","fight","final","first","fixed","flame","flash","flask","flick",
+  "flint","float","floor","flour","fluid","flute","focus","force","forge","forth",
+  "forum","found","frame","frank","fraud","fresh","front","froze","fruit","fully",
+  "fungi","funny","gavel","gecko","genre","ghost","given","gizmo","gland","glare",
+  "glass","glide","globe","gloom","glory","gloss","glove","going","grace","grade",
+  "grain","grant","graph","grasp","grass","grave","great","greed","green","greet",
+  "grief","grind","groan","grope","gross","group","grove","growl","gruel","gruff",
+  "grunge","guard","guess","guest","guide","guild","guile","guilt","guise","gusto",
+  "gypsy","habit","harsh","haste","haunt","haven","heart","heavy","hence","herbs",
+  "heron","hinge","hippo","hired","holly","honey","honor","horse","hotel","house",
+  "hover","human","humid","humor","hydra","hyena","ideal","idiom","idiot","image",
+  "imply","inbox","index","indie","inert","infer","inner","input","inter","intro",
+  "irony","issue","ivory","japan","jelly","jewel","joint","joker","judge","juice",
+  "juicy","jumbo","kiosk","knack","kneel","knife","knock","knoll","known","label",
+  "lance","large","laser","later","laugh","layer","learn","lease","legal","lemur",
+  "level","light","limit","linen","liver","local","lodge","logic","login","loose",
+  "lover","lower","loyal","lucky","lunar","lying","magic","major","maker","manor",
+  "maple","march","match","maxim","maybe","mayor","media","merge","merit","metal",
+  "might","minor","minus","mixed","model","money","month","moral","morse","motel",
+  "motor","mount","mouse","mouth","moved","movie","mulch","music","naive","navel",
+  "nerve","never","night","ninja","noise","north","notch","novel","nurse","nymph",
+  "occur","ocean","offer","often","olive","onion","onset","opera","optic","orbit",
+  "order","other","otter","outer","ounce","ozone","owned","oxide","oxide","padre",
+  "paint","panel","panic","paper","party","pasta","patch","pause","payoff","peace",
+  "peach","pearl","pedal","penny","perch","phase","phone","photo","piano","pilot",
+  "pinch","pixel","pizza","place","plaid","plain","plane","plant","plate","plaza",
+  "plead","plumb","plume","plunge","poise","polar","power","press","price","pride",
+  "prime","print","prior","prize","probe","proof","prose","proud","prove","prowl",
+  "psalm","pulse","punch","pupil","queen","query","quest","queue","quick","quiet",
+  "quota","quote","rabbi","radar","radio","ragga","rally","range","rapid","ratio",
+  "reach","realm","rebel","recap","reign","relax","renew","repay","reset","revel",
+  "ridge","right","risky","rival","river","rivet","robot","rocky","rouge","rough",
+  "round","route","royal","rugby","ruler","rural","rusty","salad","salsa","satin",
+  "sauce","scale","scare","scene","score","scout","screw","serum","seven","shade",
+  "shake","shall","shame","shape","share","shark","sharp","sheer","shelf","shell",
+  "shift","shine","shirt","shoot","shore","short","shout","sight","sigma","silly",
+  "since","sixth","sixty","skill","slack","slain","slang","slash","slave","sleep",
+  "slick","slide","slope","sloth","smart","smell","smile","smoke","snake","solve",
+  "sorry","sound","south","space","spare","spark","spawn","speak","speed","spell",
+  "spend","spice","spike","spill","spine","spite","splash","spoke","spoon","sport",
+  "spray","squad","stack","staff","stain","stake","stale","stall","stamp","stand",
+  "stark","start","stash","state","stays","steam","steel","steep","steer","stern",
+  "stick","stiff","still","stomp","stone","stood","storm","story","stove","strap",
+  "straw","stray","strip","study","stump","stunt","style","sugar","suite","super",
+  "surge","swamp","swarm","swear","sweet","swept","swift","swipe","swirl","sword",
+  "swore","sworn","swung","sword","table","taste","teach","teeth","tempo","tense",
+  "tenth","tepid","terms","thane","thank","their","theme","there","these","thick",
+  "thing","think","third","those","three","threw","throw","thrum","tiger","tight",
+  "timer","tired","title","today","token","total","touch","tough","toxic","trace",
+  "track","trade","train","trait","trash","treat","trend","trial","tribe","trick",
+  "tried","troop","truly","trunk","truth","tulip","tumor","tuner","twice","twist",
+  "tying","typed","ulcer","ultra","umbra","uncle","under","unify","union","unity",
+  "until","upper","upset","urban","usage","users","usual","utter","valid","value",
+  "valve","vapor","vault","venue","verse","video","vigor","viral","virus","visor",
+  "vista","vital","vivid","voice","voter","vowel","wafer","watch","water","weary",
+  "weave","wedge","weird","whale","wheat","wheel","where","which","while","white",
+  "whole","whose","wider","woman","women","world","wormy","worry","worse","worst",
+  "wound","wrath","write","wrong","yacht","yield","young","yours","zebra","zesty"
+];
+
+const VALID_WORDS = new Set(WORDS);
+
+let targetWord, currentRow, currentCol, gameOver, board, keyStates;
+
+function initGame() {
+  targetWord = WORDS[Math.floor(Math.random() * WORDS.length)].toUpperCase();
+  currentRow = 0;
+  currentCol = 0;
+  gameOver = false;
+  board = Array.from({ length: 6 }, () => Array(5).fill(''));
+  keyStates = {};
+
+  renderBoard();
+  renderKeyboard();
+  document.getElementById('play-again').style.display = 'none';
+}
+
+function renderBoard() {
+  const el = document.getElementById('board');
+  el.innerHTML = '';
+  for (let r = 0; r < 6; r++) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.id = `row-${r}`;
+    for (let c = 0; c < 5; c++) {
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      tile.id = `tile-${r}-${c}`;
+      row.appendChild(tile);
+    }
+    el.appendChild(row);
+  }
+}
+
+function renderKeyboard() {
+  const rows = [
+    ['Q','W','E','R','T','Y','U','I','O','P'],
+    ['A','S','D','F','G','H','J','K','L'],
+    ['Enter','Z','X','C','V','B','N','M','⌫']
+  ];
+  const kb = document.getElementById('keyboard');
+  kb.innerHTML = '';
+  rows.forEach(keys => {
+    const row = document.createElement('div');
+    row.className = 'keyboard-row';
+    keys.forEach(k => {
+      const btn = document.createElement('button');
+      btn.className = 'key' + (k.length > 1 ? ' wide' : '');
+      btn.textContent = k;
+      btn.dataset.key = k;
+      btn.addEventListener('click', () => handleKey(k));
+      row.appendChild(btn);
+    });
+    kb.appendChild(row);
+  });
+}
+
+function updateKeyboard() {
+  document.querySelectorAll('.key').forEach(btn => {
+    const k = btn.dataset.key;
+    if (keyStates[k]) btn.dataset.state = keyStates[k];
+  });
+}
+
+function setTile(r, c, letter) {
+  const tile = document.getElementById(`tile-${r}-${c}`);
+  tile.textContent = letter;
+  if (letter) tile.dataset.letter = letter;
+  else delete tile.dataset.letter;
+}
+
+function handleKey(key) {
+  if (gameOver) return;
+  if (key === '⌫' || key === 'Backspace') {
+    deleteLetter();
+  } else if (key === 'Enter') {
+    submitRow();
+  } else if (/^[A-Z]$/.test(key)) {
+    addLetter(key);
+  }
+}
+
+function addLetter(letter) {
+  if (currentCol >= 5) return;
+  board[currentRow][currentCol] = letter;
+  setTile(currentRow, currentCol, letter);
+  currentCol++;
+}
+
+function deleteLetter() {
+  if (currentCol <= 0) return;
+  currentCol--;
+  board[currentRow][currentCol] = '';
+  setTile(currentRow, currentCol, '');
+}
+
+function submitRow() {
+  if (currentCol < 5) {
+    showToast('Not enough letters');
+    shakeRow(currentRow);
+    return;
+  }
+
+  const guess = board[currentRow].join('');
+  if (!VALID_WORDS.has(guess.toLowerCase())) {
+    showToast('Not in word list');
+    shakeRow(currentRow);
+    return;
+  }
+
+  const result = evaluateGuess(guess);
+  revealRow(currentRow, result, () => {
+    updateKeyStates(guess, result);
+    updateKeyboard();
+    if (result.every(r => r === 'correct')) {
+      const msgs = ['Genius!','Magnificent!','Impressive!','Splendid!','Great!','Phew!'];
+      setTimeout(() => showToast(msgs[currentRow] || 'Nice!'), 50);
+      bounceRow(currentRow);
+      gameOver = true;
+      setTimeout(() => document.getElementById('play-again').style.display = 'block', 1800);
+    } else {
+      currentRow++;
+      currentCol = 0;
+      if (currentRow >= 6) {
+        gameOver = true;
+        setTimeout(() => showToast(targetWord, 3500), 50);
+        setTimeout(() => document.getElementById('play-again').style.display = 'block', 3800);
+      }
+    }
+  });
+}
+
+function evaluateGuess(guess) {
+  const result = Array(5).fill('absent');
+  const targetArr = targetWord.split('');
+  const guessArr = guess.split('');
+  const used = Array(5).fill(false);
+
+  // First pass: correct
+  for (let i = 0; i < 5; i++) {
+    if (guessArr[i] === targetArr[i]) {
+      result[i] = 'correct';
+      used[i] = true;
+    }
+  }
+  // Second pass: present
+  for (let i = 0; i < 5; i++) {
+    if (result[i] === 'correct') continue;
+    for (let j = 0; j < 5; j++) {
+      if (!used[j] && guessArr[i] === targetArr[j]) {
+        result[i] = 'present';
+        used[j] = true;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+function revealRow(row, result, onComplete) {
+  const FLIP_DURATION = 500;
+  const FLIP_GAP = 300;
+  result.forEach((state, i) => {
+    const tile = document.getElementById(`tile-${row}-${i}`);
+    tile.style.setProperty('--flip-duration', FLIP_DURATION + 'ms');
+    tile.style.setProperty('--flip-delay', (i * FLIP_GAP) + 'ms');
+    setTimeout(() => {
+      tile.dataset.state = state;
+    }, i * FLIP_GAP + FLIP_DURATION / 2);
+    tile.classList.add('flip');
+  });
+  setTimeout(onComplete, result.length * FLIP_GAP + FLIP_DURATION);
+}
+
+function updateKeyStates(guess, result) {
+  const priority = { correct: 3, present: 2, absent: 1 };
+  for (let i = 0; i < 5; i++) {
+    const letter = guess[i];
+    const current = keyStates[letter];
+    if (!current || priority[result[i]] > priority[current]) {
+      keyStates[letter] = result[i];
+    }
+  }
+}
+
+function shakeRow(row) {
+  const el = document.getElementById(`row-${row}`);
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+  el.addEventListener('animationend', () => el.classList.remove('shake'), { once: true });
+}
+
+function bounceRow(row) {
+  setTimeout(() => {
+    const el = document.getElementById(`row-${row}`);
+    el.classList.add('bounce');
+    el.addEventListener('animationend', () => el.classList.remove('bounce'), { once: true });
+  }, 1600);
+}
+
+function showToast(msg, duration = 1800) {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.textContent = msg;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), duration);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === 'Backspace') handleKey('Backspace');
+  else if (e.key === 'Enter') handleKey('Enter');
+  else if (/^[a-zA-Z]$/.test(e.key)) handleKey(e.key.toUpperCase());
+});
+
+initGame();
+</script>
+</body>
+</html>
